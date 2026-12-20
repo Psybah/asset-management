@@ -19,3 +19,5 @@ DEPLOY.md
 project.md
 template.md
 literature.zip
+.neon
+.env.local

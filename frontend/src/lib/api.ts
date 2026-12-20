@@ -16,7 +16,7 @@ export class ApiError extends Error {
   status: number
   data: unknown
   constructor(status: number, data: unknown) {
-    super(firstMessage(data) ?? `Request failed (${status})`)
+    super(firstMessage(data) ?? (status >= 500 ? 'The server ran into a problem. Please try again in a moment.' : `Request failed (${status})`))
     this.status = status
     this.data = data
   }
@@ -24,7 +24,7 @@ export class ApiError extends Error {
 
 function firstMessage(data: unknown): string | undefined {
   if (!data) return
-  if (typeof data === 'string') return data
+  if (typeof data === 'string') return data.trimStart().startsWith('<') ? undefined : data
   if (Array.isArray(data)) return firstMessage(data[0])
   if (typeof data === 'object') {
     const d = data as Record<string, unknown>
