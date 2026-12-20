@@ -1,5 +1,7 @@
 from django.contrib.auth import authenticate
+from django.db import connection
 from django.db.models import Count
+from django.db.utils import OperationalError, ProgrammingError
 from rest_framework import status, viewsets
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -17,11 +19,31 @@ from .serializers import DepartmentSerializer, PersonSerializer, UserSerializer
 def login(request):
     username = request.data.get("username", "")
     password = request.data.get("password", "")
-    user = authenticate(request, username=username, password=password)
-    if user is None or not user.is_active:
-        return Response({"detail": "Invalid username or password."}, status=status.HTTP_400_BAD_REQUEST)
-    token = AccessToken.objects.create(user=user)  # a fresh token per sign-in
+    try:
+        user = authenticate(request, username=username, password=password)
+        if user is None or not user.is_active:
+            return Response({"detail": "Invalid username or password."}, status=status.HTTP_400_BAD_REQUEST)
+        token = AccessToken.objects.create(user=user)  # a fresh token per sign-in
+    except (OperationalError, ProgrammingError):
+        return Response(
+            {"detail": "The database is temporarily unavailable. Please try again in a moment."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
     return Response({"token": token.key, "user": UserSerializer(user).data})
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def health(request):
+    """Liveness plus a real database ping — `/api/survey/form/` does not touch the database."""
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+    except (OperationalError, ProgrammingError) as exc:
+        return Response({"ok": False, "error": type(exc).__name__}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    return Response({"ok": True})
 
 
 @api_view(["GET"])

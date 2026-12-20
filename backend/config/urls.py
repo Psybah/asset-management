@@ -23,6 +23,7 @@ router.register("audit", asset_views.AuditLogViewSet, basename="audit")
 api = [
     path("auth/login/", account_views.login, name="login"),
     path("auth/me/", account_views.me, name="me"),
+    path("health/", account_views.health, name="health"),
     path("auth/logout/", account_views.logout, name="logout"),
     path("dashboard/", asset_views.dashboard, name="dashboard"),
     path("dashboard/value-trend/", asset_views.value_trend, name="value-trend"),

@@ -99,6 +99,9 @@ class AssetApiTests(ApiTestCase):
         self.assertEqual(self.client.get("/api/auth/me/").status_code, 401)
         bad = self.client.post("/api/auth/login/", {"username": "manager", "password": "nope"}, format="json")
         self.assertEqual(bad.status_code, 400)
+        health = self.client.get("/api/health/")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.data, {"ok": True})
 
     def test_unauthenticated_is_rejected(self):
         self.assertEqual(self.client.get("/api/assets/").status_code, 401)
@@ -431,6 +434,15 @@ class SeedCommandTests(TempMediaMixin, TestCase):
                          {"available", "assigned", "maintenance", "retired"})
         # survey responses are real data and survive a reseed
         self.assertTrue(SurveyResponse.objects.filter(pk=kept.pk).exists())
+
+    def test_seed_if_empty_skips_when_assets_exist(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        call_command("seed", stdout=StringIO())
+        count = Asset.objects.count()
+        call_command("seed", "--if-empty", stdout=StringIO())
+        self.assertEqual(Asset.objects.count(), count)
 
 
 class ValueTrendTests(ApiTestCase):

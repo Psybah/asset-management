@@ -1,6 +1,7 @@
 """Django settings for the Ledger asset management backend."""
 
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
@@ -73,12 +74,36 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# SQLite by default; DATABASE_URL (e.g. postgres://...) overrides it.
-DATABASES = {
-    "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}", conn_max_age=600, conn_health_checks=True
+def _database_url():
+    """SQLite locally; DATABASE_URL in production. Prefer the direct Neon URL when both are set."""
+    url = os.environ.get("DATABASE_URL_UNPOOLED") or os.environ.get("DATABASE_URL") or ""
+    if not url:
+        return f"sqlite:///{BASE_DIR / 'db.sqlite3'}"
+    # Neon appends channel_binding=require; it breaks PgBouncer and some PaaS libpq builds.
+    # sslmode=require is enough.
+    return (
+        url.replace("channel_binding=require&", "")
+        .replace("&channel_binding=require", "")
+        .replace("?channel_binding=require", "?")
+        .rstrip("?&")
     )
-}
+
+
+_TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
+if _TESTING:
+    # Never create a test database on Neon / Render when DATABASE_URL is in the environment.
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+else:
+    _db_url = _database_url()
+    _pooled = "-pooler." in _db_url
+    DATABASES = {
+        "default": dj_database_url.parse(_db_url, conn_max_age=0 if _pooled else 600, conn_health_checks=True)
+    }
+    if _pooled:
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+    if "neon.tech" in _db_url:
+        DATABASES["default"].setdefault("OPTIONS", {})
+        DATABASES["default"]["OPTIONS"].setdefault("sslmode", "require")
 
 AUTH_USER_MODEL = "accounts.User"
 

@@ -10,7 +10,7 @@ services:
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
     # migrate, then seed demo data only if the database is empty (never wipes live data)
     startCommand: python manage.py migrate --noinput && python manage.py seed --if-empty && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2
-    healthCheckPath: /api/survey/form/
+    healthCheckPath: /api/health/
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8

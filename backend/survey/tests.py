@@ -237,3 +237,28 @@ class SurveyResultsTests(SurveyApiTestCase):
         self.assertIn("85.0", lines[1])
         self.assertIn("T1 T2 T4", lines[1])
         self.assertIn("'=HYPERLINK", lines[1])  # formula injection neutralised
+
+    def test_import_survey_csv_roundtrip(self):
+        import tempfile
+        from pathlib import Path
+
+        from django.core.management import call_command
+
+        self.submit(WORKED_EXAMPLE, liked="=HYPERLINK(\"http://evil\")")
+        original = SurveyResponse.objects.get()
+        token = AccessToken.objects.create(user=self.manager)
+        csv_body = self.client.get(f"/api/reports/survey.csv?token={token.key}").content
+        SurveyResponse.objects.all().delete()
+        with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as fh:
+            fh.write(csv_body)
+            path = Path(fh.name)
+        try:
+            call_command("import_survey_csv", str(path))
+        finally:
+            path.unlink()
+        restored = SurveyResponse.objects.get()
+        self.assertEqual(restored.id, original.id)
+        self.assertEqual(restored.liked, original.liked)
+        self.assertEqual(restored.tasks_completed, original.tasks_completed)
+        self.assertEqual(restored.answers, original.answers)
+        self.assertEqual(restored.sus_score, 85.0)

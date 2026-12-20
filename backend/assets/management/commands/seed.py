@@ -25,7 +25,7 @@ from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.core.management.color import no_style
-from django.db import connection, transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.utils import timezone
 
 from accounts.models import Department, User
@@ -183,6 +183,22 @@ class Command(BaseCommand):
         self.rng = random.Random(opts["seed"])
         self.today = timezone.localdate()
 
+        kept_responses = []
+        if opts["if_empty"]:
+            # Empty database: load demo data without flush. Flush takes an AccessExclusiveLock
+            # and deadlocks if another start command is seeding the same Neon database.
+            try:
+                self.install_images()
+                with transaction.atomic():
+                    self.build()
+            except (OperationalError, IntegrityError) as exc:
+                if Asset.objects.exists():
+                    self.stdout.write(f"Seed raced another process ({exc}); data already present.")
+                    return
+                raise
+            self.report(kept=0)
+            return
+
         # Survey responses are real usability data: keep them across the flush.
         kept_responses = list(SurveyResponse.objects.values())
         call_command("flush", interactive=False, verbosity=0)  # wipes data and resets id sequences
@@ -195,13 +211,16 @@ class Command(BaseCommand):
         self.install_images()
         with transaction.atomic():
             self.build()
+        self.report(kept=len(kept_responses))
+
+    def report(self, kept):
         with_photo = Asset.objects.exclude(image="").count()
         self.stdout.write(self.style.SUCCESS(
             f"Seeded {User.objects.count()} users, {Department.objects.count()} departments, "
             f"{Location.objects.count()} locations, {Category.objects.count()} categories, "
             f"{Asset.objects.count()} assets ({with_photo} with photos), "
             f"{Maintenance.objects.count()} maintenance records, {audit_count()} audit entries. "
-            f"Kept {len(kept_responses)} survey responses."
+            f"Kept {kept} survey responses."
         ))
         self.stdout.write("Logins: admin/admin123 · oladejo/oladejo123 (supervisor) · manager/manager123 · staff/staff123 "
                           f"(other staff use {PASSWORD_DEFAULT})")
